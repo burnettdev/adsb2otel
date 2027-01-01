@@ -78,15 +78,3 @@ func main() {
 		}
 	}
 }
-
-func getEnvOrDefault(key, defaultValue string) string {
-	logging.DebugCall("getEnvOrDefault", "key", key, "default", defaultValue)
-
-	if value, exists := os.LookupEnv(key); exists {
-		logging.Debug("Environment variable found", "key", key, "value", value)
-		return value
-	}
-
-	logging.Debug("Environment variable not found, using default", "key", key, "default", defaultValue)
-	return defaultValue
-}
