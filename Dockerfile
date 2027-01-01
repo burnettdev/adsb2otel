@@ -14,18 +14,15 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -ldflags "-s -w -X github.com/burnettdev/adsb2otel/pkg/otel/otlpconfig.ServiceVersion=${VERSION}" \
     -o app .
 
-FROM debian:13.8-slim
-
-# ca-certificates for TLS to OTLP backends
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin adsb2otel
+# Distroless static: CA certificates, tzdata and a nonroot user, with no shell,
+# package manager or shared libraries. The binary is fully static, so it
+# needs nothing else, and there are no unused OS packages to carry CVEs.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 WORKDIR /app
 
 COPY --from=builder /app/app .
 
-USER 10001:10001
+USER nonroot:nonroot
 
 ENTRYPOINT ["./app"]
