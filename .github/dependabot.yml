@@ -1,6 +1,5 @@
 version: 2
 updates:
-  # Enable version updates for Go modules
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
@@ -10,6 +9,37 @@ updates:
     open-pull-requests-limit: 10
     reviewers:
       - "burnettdev"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    groups:
+      # OTel modules are released in lockstep and must be upgraded together.
+      opentelemetry:
+        patterns:
+          - "go.opentelemetry.io/*"
+      other-go:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "go.opentelemetry.io/*"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
     commit-message:
       prefix: "deps"
       include: "scope"

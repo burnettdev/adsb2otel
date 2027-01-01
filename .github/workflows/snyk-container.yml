@@ -19,28 +19,24 @@ jobs:
       actions: read
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-
-    - name: Setup Snyk CLI
-      uses: snyk/actions/setup@master
-      with:
-        version: 'latest'  # or pin a specific version like '1.1020.0'
-
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Build Docker image
       run: docker build -t burnettdev/adsb2otel .
 
     - name: Run Snyk to check Docker image for vulnerabilities
       continue-on-error: true
-      uses: snyk/actions/docker@14818c4695ecc4045f33c9cee9e795a788711ca4
+      uses: snyk/actions/docker@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
       env:
         SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         SNYK_API: https://api.eu.snyk.io
       with:
         image: burnettdev/adsb2otel
         args: --file=Dockerfile --sarif-file-output=snyk.sarif --severity-threshold=medium
-        
+
     - name: Upload result to GitHub Code Scanning
-      uses: github/codeql-action/upload-sarif@v4
+      # Skip when Snyk failed before writing a report (e.g. missing token on fork PRs)
+      if: ${{ always() && hashFiles('snyk.sarif') != '' }}
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: snyk.sarif
