@@ -2,8 +2,6 @@ module github.com/burnettdev/adsb2otel
 
 go 1.26.0
 
-toolchain go1.27.5
-
 require (
 	github.com/joho/godotenv v1.5.1
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0

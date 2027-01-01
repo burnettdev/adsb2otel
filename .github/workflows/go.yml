@@ -17,7 +17,11 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          # Not go-version-file: go.mod's "go 1.26.0" is a minimum, and an exact
+          # toolchain directive breaks Snyk's go.mod scanning. Track the latest
+          # patched release instead (Docker pins the same minor).
+          go-version: '1.27.x'
+          check-latest: true
 
       - name: Check formatting
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
@@ -30,3 +34,6 @@ jobs:
 
       - name: Test
         run: go test -race ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
