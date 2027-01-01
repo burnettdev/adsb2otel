@@ -115,27 +115,27 @@ func FetchAndPushLogs(ctx context.Context) error {
 		}
 
 		// Build attributes for the log record
-		attrs := []otellog.KeyValue{
-			otellog.String("service", "adsb"),
-			otellog.String("aircraft.hex", aircraft.Hex),
-			otellog.String("aircraft.type", aircraft.Type),
+		attrs := []attribute.KeyValue{
+			attribute.String("service", "adsb"),
+			attribute.String("aircraft.hex", aircraft.Hex),
+			attribute.String("aircraft.type", aircraft.Type),
 		}
 
 		// Add optional fields as attributes
 		if aircraft.Flight != "" {
-			attrs = append(attrs, otellog.String("aircraft.flight", aircraft.Flight))
+			attrs = append(attrs, attribute.String("aircraft.flight", aircraft.Flight))
 		}
 		if aircraft.Lat != nil {
-			attrs = append(attrs, otellog.Float64("aircraft.lat", *aircraft.Lat))
+			attrs = append(attrs, attribute.Float64("aircraft.lat", *aircraft.Lat))
 		}
 		if aircraft.Lon != nil {
-			attrs = append(attrs, otellog.Float64("aircraft.lon", *aircraft.Lon))
+			attrs = append(attrs, attribute.Float64("aircraft.lon", *aircraft.Lon))
 		}
 		if aircraft.AltBaro.String() != "" {
-			attrs = append(attrs, otellog.String("aircraft.alt_baro", aircraft.AltBaro.String()))
+			attrs = append(attrs, attribute.String("aircraft.alt_baro", aircraft.AltBaro.String()))
 		}
 		if aircraft.Squawk != "" {
-			attrs = append(attrs, otellog.String("aircraft.squawk", aircraft.Squawk))
+			attrs = append(attrs, attribute.String("aircraft.squawk", aircraft.Squawk))
 		}
 
 		// Create log record with trace context
@@ -143,7 +143,7 @@ func FetchAndPushLogs(ctx context.Context) error {
 		record.SetTimestamp(timestamp)
 		record.SetObservedTimestamp(observed)
 		record.SetSeverity(otellog.SeverityInfo)
-		record.SetBody(otellog.StringValue(string(aircraftJSON)))
+		record.SetBody(attribute.StringValue(string(aircraftJSON)))
 
 		// Add attributes to the record
 		record.AddAttributes(attrs...)
