@@ -1,0 +1,5 @@
+.git
+.github
+.env
+*.md
+grafana_dashboard.json

@@ -1,28 +1,31 @@
-FROM golang:1.26.1 AS builder
+FROM golang:1.27.5 AS builder
 
 WORKDIR /app
 
-# Copy go mod files first for better caching
+# Download and verify dependencies first for better layer caching.
+# go.sum is authoritative: dependencies are never re-resolved at build time.
 COPY go.mod go.sum ./
+RUN go mod download && go mod verify
 
-# Copy source code (needed for go mod tidy to resolve local packages)
 COPY . .
 
-# Download dependencies, tidy, and verify module
-# go mod tidy needs source files to resolve local packages
-RUN go mod download && go mod tidy && go mod verify
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags "-s -w -X github.com/burnettdev/adsb2otel/pkg/otel/otlpconfig.ServiceVersion=${VERSION}" \
+    -o app .
 
-# Build the application
-RUN go build -o app .
+FROM debian:13.8-slim
 
-FROM debian:12.13-slim
-
-# Install ca-certificates for SSL certificate verification
-RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+# ca-certificates for TLS to OTLP backends
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin adsb2otel
 
 WORKDIR /app
 
 COPY --from=builder /app/app .
 
-# Run the binary
+USER 10001:10001
+
 ENTRYPOINT ["./app"]
