@@ -48,13 +48,31 @@ func TestResolve(t *testing.T) {
 			want:   Config{Protocol: "http", Endpoint: "otlp-gateway.grafana.net", URLPath: "/otlp/v1/logs", Insecure: false},
 		},
 		{
-			name:   "explicit insecure overrides https",
+			name:   "insecure cannot downgrade https",
 			signal: Traces,
 			env: map[string]string{
 				"OTEL_EXPORTER_OTLP_ENDPOINT": "https://example.com",
 				"OTEL_EXPORTER_OTLP_INSECURE": "true",
 			},
-			want: Config{Protocol: "http", Endpoint: "example.com", URLPath: "/v1/traces", Insecure: true},
+			want: Config{Protocol: "http", Endpoint: "example.com", URLPath: "/v1/traces", Insecure: false},
+		},
+		{
+			name:   "http scheme is plaintext even with insecure=false",
+			signal: Logs,
+			env: map[string]string{
+				"OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318",
+				"OTEL_EXPORTER_OTLP_INSECURE": "false",
+			},
+			want: Config{Protocol: "http", Endpoint: "c:4318", URLPath: "/v1/logs", Insecure: true},
+		},
+		{
+			name:   "insecure=false enables TLS without a scheme",
+			signal: Logs,
+			env: map[string]string{
+				"OTEL_EXPORTER_OTLP_ENDPOINT": "c:4318",
+				"OTEL_EXPORTER_OTLP_INSECURE": "false",
+			},
+			want: Config{Protocol: "http", Endpoint: "c:4318", URLPath: "/v1/logs", Insecure: false},
 		},
 		{
 			name:   "signal-specific overrides shared",

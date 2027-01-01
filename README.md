@@ -42,7 +42,7 @@ These apply to both logs and traces:
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: OTLP endpoint, e.g. `http://collector:4318` or `https://otlp-gateway-prod-gb-south-0.grafana.net/otlp`. A base path is kept and `/v1/logs` or `/v1/traces` is appended. A bare `host:port` is still accepted. Default: `localhost:4318` (`localhost:4317` for gRPC).
 - `OTEL_EXPORTER_OTLP_PROTOCOL`: `http` (or `http/protobuf`) or `grpc` (default: `http`)
-- `OTEL_EXPORTER_OTLP_INSECURE`: `true` for plaintext, `false` for TLS. If unset, an `https://` endpoint uses TLS; anything else uses plaintext.
+- `OTEL_EXPORTER_OTLP_INSECURE`: `true` for plaintext, `false` for TLS (default: `true`). Only applies when the endpoint has no `http://` or `https://` scheme; otherwise the scheme decides.
 - `OTEL_EXPORTER_OTLP_HEADERS`: Headers for export (format: `key1=value1,key2=value2`, values may be URL-encoded, e.g. `Basic%20...`)
 
 #### Signal-Specific Overrides
@@ -160,7 +160,7 @@ docker run -d \
   --restart unless-stopped \
   adsb2otel
 ```
-Pull from Github Container Registry:
+Pull from Github Container Registry (images are published for `linux/amd64` and `linux/arm64`, including 64-bit Raspberry Pi OS):
 
 ```bash
 # Run the container

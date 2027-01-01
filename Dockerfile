@@ -1,4 +1,6 @@
-FROM golang:1.27.5 AS builder
+# Build on the runner's native platform and cross-compile for the target, which
+# is much faster than emulating the target architecture.
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS builder
 
 WORKDIR /app
 
@@ -10,7 +12,8 @@ RUN go mod download && go mod verify
 COPY . .
 
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath \
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -ldflags "-s -w -X github.com/burnettdev/adsb2otel/pkg/otel/otlpconfig.ServiceVersion=${VERSION}" \
     -o app .
 

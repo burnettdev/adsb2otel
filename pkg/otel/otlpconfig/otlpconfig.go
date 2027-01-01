@@ -94,13 +94,19 @@ func Resolve(signal Signal) Config {
 		}
 	}
 
-	// An explicit INSECURE setting always wins. Otherwise an https:// endpoint
-	// means TLS; http://, grpc:// or no scheme keeps the historical default of
-	// plaintext.
-	if v := lookup(signal, "INSECURE"); v != "" {
-		cfg.Insecure = IsTrue(v)
-	} else if scheme == "https" {
+	// As per the OTel spec, an http:// or https:// scheme decides whether TLS is
+	// used, so INSECURE=true can never downgrade an https:// endpoint and send
+	// credentials in plaintext. INSECURE only applies to endpoints without one
+	// of those schemes, which default to plaintext.
+	switch scheme {
+	case "https":
 		cfg.Insecure = false
+	case "http":
+		cfg.Insecure = true
+	default:
+		if v := lookup(signal, "INSECURE"); v != "" {
+			cfg.Insecure = IsTrue(v)
+		}
 	}
 
 	return cfg
