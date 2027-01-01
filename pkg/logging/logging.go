@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -28,7 +27,7 @@ var (
 	globalLogger     *Logger
 	sensitiveEnvVars = []string{
 		"PASSWORD", "PASS", "SECRET", "TOKEN", "KEY", "AUTH", "CREDENTIAL", "CRED",
-		"GRAFANA_PASSWORD", "API_KEY", "PRIVATE_KEY", "CERT", "PEM",
+		"CERT", "PEM", "HEADERS", // OTEL_EXPORTER_OTLP_*HEADERS carries auth credentials
 	}
 )
 
@@ -130,30 +129,16 @@ func (l *Logger) logEnvironmentVariables() {
 }
 
 func (l *Logger) isSensitiveEnvVar(varName string) bool {
-	upperVarName := strings.ToUpper(varName)
+	return isSensitiveEnvVar(varName)
+}
 
+func isSensitiveEnvVar(varName string) bool {
+	upperVarName := strings.ToUpper(varName)
 	for _, sensitive := range sensitiveEnvVars {
 		if strings.Contains(upperVarName, sensitive) {
 			return true
 		}
 	}
-
-	patterns := []string{
-		`.*_PASSWORD.*`,
-		`.*_SECRET.*`,
-		`.*_TOKEN.*`,
-		`.*_KEY.*`,
-		`.*_AUTH.*`,
-		`.*_CREDENTIAL.*`,
-		`.*_CRED.*`,
-	}
-
-	for _, pattern := range patterns {
-		if matched, _ := regexp.MatchString(pattern, upperVarName); matched {
-			return true
-		}
-	}
-
 	return false
 }
 

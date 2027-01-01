@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/burnettdev/adsb2otel/pkg/logging"
 	"github.com/burnettdev/adsb2otel/pkg/models"
 	"github.com/burnettdev/adsb2otel/pkg/otel/logs"
+	"github.com/burnettdev/adsb2otel/pkg/otel/otlpconfig"
 )
 
 var (
@@ -47,12 +49,12 @@ func FetchAndPushLogs(ctx context.Context) error {
 
 	// Create HTTP request with context for automatic tracing via otelhttp
 	req, err := http.NewRequestWithContext(ctx, "GET", flightDataURL, nil)
-		if err != nil {
+	if err != nil {
 		span.RecordError(err)
 		logging.ErrorCtx(ctx, "Failed to create HTTP request", "error", err, "url", flightDataURL)
 		return fmt.Errorf("failed to create request: %w", err)
 	}
-	req.Header.Set("User-Agent", "adsb2otel/1.0.0")
+	req.Header.Set("User-Agent", "adsb2otel/"+otlpconfig.ServiceVersion)
 
 	start := time.Now()
 	resp, err := httpClient.Do(req)
@@ -98,11 +100,13 @@ func FetchAndPushLogs(ctx context.Context) error {
 	}
 
 	// Emit log records for each aircraft
-	timestamp := time.Unix(int64(data.Now), 0)
+	sec, frac := math.Modf(data.Now)
+	timestamp := time.Unix(int64(sec), int64(frac*1e9))
+	observed := time.Now()
 	logsEmitted := 0
 
 	for i, aircraft := range data.Aircraft {
-		logging.DebugCtx(ctx, "Processing aircraft", "index", i, "hex", aircraft.Hex, "flight", aircraft.Flight, "lat", aircraft.Lat, "lon", aircraft.Lon, "alt_baro", aircraft.AltBaro.String())
+		logging.DebugCtx(ctx, "Processing aircraft", "index", i, "hex", aircraft.Hex, "flight", aircraft.Flight, "has_position", aircraft.Lat != nil && aircraft.Lon != nil, "alt_baro", aircraft.AltBaro.String())
 
 		aircraftJSON, err := json.Marshal(aircraft)
 		if err != nil {
@@ -111,35 +115,36 @@ func FetchAndPushLogs(ctx context.Context) error {
 		}
 
 		// Build attributes for the log record
-		attrs := []otellog.KeyValue{
-			otellog.String("service", "adsb"),
-			otellog.String("aircraft.hex", aircraft.Hex),
-			otellog.String("aircraft.type", aircraft.Type),
+		attrs := []attribute.KeyValue{
+			attribute.String("service", "adsb"),
+			attribute.String("aircraft.hex", aircraft.Hex),
+			attribute.String("aircraft.type", aircraft.Type),
 		}
 
 		// Add optional fields as attributes
 		if aircraft.Flight != "" {
-			attrs = append(attrs, otellog.String("aircraft.flight", aircraft.Flight))
+			attrs = append(attrs, attribute.String("aircraft.flight", aircraft.Flight))
 		}
-		if aircraft.Lat != 0 {
-			attrs = append(attrs, otellog.Float64("aircraft.lat", aircraft.Lat))
+		if aircraft.Lat != nil {
+			attrs = append(attrs, attribute.Float64("aircraft.lat", *aircraft.Lat))
 		}
-		if aircraft.Lon != 0 {
-			attrs = append(attrs, otellog.Float64("aircraft.lon", aircraft.Lon))
+		if aircraft.Lon != nil {
+			attrs = append(attrs, attribute.Float64("aircraft.lon", *aircraft.Lon))
 		}
 		if aircraft.AltBaro.String() != "" {
-			attrs = append(attrs, otellog.String("aircraft.alt_baro", aircraft.AltBaro.String()))
+			attrs = append(attrs, attribute.String("aircraft.alt_baro", aircraft.AltBaro.String()))
 		}
 		if aircraft.Squawk != "" {
-			attrs = append(attrs, otellog.String("aircraft.squawk", aircraft.Squawk))
+			attrs = append(attrs, attribute.String("aircraft.squawk", aircraft.Squawk))
 		}
 
 		// Create log record with trace context
 		record := otellog.Record{}
 		record.SetTimestamp(timestamp)
+		record.SetObservedTimestamp(observed)
 		record.SetSeverity(otellog.SeverityInfo)
-		record.SetBody(otellog.StringValue(string(aircraftJSON)))
-		
+		record.SetBody(attribute.StringValue(string(aircraftJSON)))
+
 		// Add attributes to the record
 		record.AddAttributes(attrs...)
 

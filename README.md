@@ -34,31 +34,37 @@ LOG_LEVEL=info
 
 ### OpenTelemetry Configuration
 
-The application uses OpenTelemetry Protocol (OTLP) to send logs and traces to any compatible backend. It follows the OpenTelemetry specification by using **shared environment variables** for common settings, with signal-specific overrides when needed.
+The application uses OpenTelemetry Protocol (OTLP) to send logs and traces to any compatible backend. It follows the OpenTelemetry specification: **shared environment variables** set common options, and **signal-specific variables override them**.
 
 #### Shared Environment Variables (Recommended)
 
 These apply to both logs and traces:
 
-- `OTEL_EXPORTER_OTLP_ENDPOINT`: OTLP endpoint (default: `localhost:4318`)
-- `OTEL_EXPORTER_OTLP_PROTOCOL`: Protocol to use - `http` or `grpc` (default: `http`)
-- `OTEL_EXPORTER_OTLP_INSECURE`: Set to `true` for insecure connections (default: `true`)
-- `OTEL_EXPORTER_OTLP_HEADERS`: Headers for export (format: `key1=value1,key2=value2`)
+- `OTEL_EXPORTER_OTLP_ENDPOINT`: OTLP endpoint, e.g. `http://collector:4318` or `https://otlp-gateway-prod-gb-south-0.grafana.net/otlp`. A base path is kept and `/v1/logs` or `/v1/traces` is appended. A bare `host:port` is still accepted. Default: `localhost:4318` (`localhost:4317` for gRPC).
+- `OTEL_EXPORTER_OTLP_PROTOCOL`: `http` (or `http/protobuf`) or `grpc` (default: `http`)
+- `OTEL_EXPORTER_OTLP_INSECURE`: `true` for plaintext, `false` for TLS. If unset, an `https://` endpoint uses TLS; anything else uses plaintext.
+- `OTEL_EXPORTER_OTLP_HEADERS`: Headers for export (format: `key1=value1,key2=value2`, values may be URL-encoded, e.g. `Basic%20...`)
 
 #### Signal-Specific Overrides
 
-You can override shared settings for specific signals if needed:
+Each of these takes precedence over the shared variable of the same name:
 
 **For Logs:**
-- `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`: Override endpoint for logs only
-- `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`: Override protocol for logs only
-- `OTEL_EXPORTER_OTLP_LOGS_INSECURE`: Override insecure setting for logs only
-- `OTEL_EXPORTER_OTLP_LOGS_HEADERS`: Override headers for logs only
+- `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`: Full URL for logs (path is used as-is; defaults to `/v1/logs` if none given)
+- `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`
+- `OTEL_EXPORTER_OTLP_LOGS_INSECURE`
+- `OTEL_EXPORTER_OTLP_LOGS_HEADERS`
 
 **For Traces:**
-- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: Override endpoint for traces only
-- `OTEL_EXPORTER_OTLP_TRACES_INSECURE`: Override insecure setting for traces only
-- `OTEL_EXPORTER_OTLP_TRACES_HEADERS`: Override headers for traces only
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: Full URL for traces (path is used as-is; defaults to `/v1/traces` if none given)
+- `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`
+- `OTEL_EXPORTER_OTLP_TRACES_INSECURE`
+- `OTEL_EXPORTER_OTLP_TRACES_HEADERS`
+
+#### Resource Attributes
+
+- `OTEL_SERVICE_NAME`: Override the service name (default: `adsb2otel`)
+- `OTEL_RESOURCE_ATTRIBUTES`: Extra resource attributes, e.g. `deployment.environment=home,host.name=piaware`
 
 #### Protocol Support
 - **HTTP/Protobuf** (default): Use `OTEL_EXPORTER_OTLP_PROTOCOL=http`
@@ -66,11 +72,14 @@ You can override shared settings for specific signals if needed:
 
 #### Authentication
 
-For authenticated backends, use the shared `OTEL_EXPORTER_OTLP_HEADERS` environment variable:
+For authenticated backends, use the shared `OTEL_EXPORTER_OTLP_HEADERS` environment variable. For example, Grafana Cloud:
 
 ```env
-OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer token,api-key=key
+OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-gateway-prod-gb-south-0.grafana.net/otlp
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<base64 of instance-id:token>
 ```
+
+Header values are redacted from debug logs.
 
 
 ### Logging Configuration
@@ -81,7 +90,7 @@ The application uses structured logging in logfmt format with configurable log l
 
 Set the `LOG_LEVEL` environment variable to control logging verbosity:
 
-- `debug`: Shows all logs including debug calls, environment variables, and HTTP requests
+- `debug`: Shows all logs including debug calls, environment variables (secrets and headers redacted), and HTTP requests
 - `info`: Shows info, warn, and error logs (default)
 - `warn`: Shows only warning and error logs
 - `error`: Shows only error logs
@@ -118,9 +127,9 @@ git clone https://github.com/burnettdev/adsb2otel.git
 cd adsb2otel
 ```
 
-2. Install dependencies:
+2. Download dependencies:
 ```bash
-go mod tidy
+go mod download
 ```
 
 3. Build the application:
@@ -145,7 +154,7 @@ docker build -t adsb2otel .
 docker run -d \
   --name adsb2otel \
   -e FLIGHT_DATA_URL=http://your-flightdata-instance/data/aircraft.json \
-  -e OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4318 \
+  -e OTEL_EXPORTER_OTLP_ENDPOINT=http://your-collector:4318 \
   -e OTEL_EXPORTER_OTLP_PROTOCOL=http \
   -e OTEL_TRACING_ENABLED=true \
   --restart unless-stopped \
@@ -158,7 +167,7 @@ Pull from Github Container Registry:
 docker run -d \
   --name adsb2otel \
   -e FLIGHT_DATA_URL=http://your-flightdata-instance/data/aircraft.json \
-  -e OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4318 \
+  -e OTEL_EXPORTER_OTLP_ENDPOINT=http://your-collector:4318 \
   -e OTEL_EXPORTER_OTLP_PROTOCOL=http \
   -e OTEL_TRACING_ENABLED=true \
   --restart unless-stopped \
