@@ -6,37 +6,115 @@ on:
   pull_request:
     branches: [ "main" ]
   schedule:
+    # Weekly scan of the *published* image, to catch new CVEs in what users pull.
     - cron: '17 1 * * 0'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: snyk-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned CLI. To upgrade: bump the version and take the new hash from
+  # https://downloads.snyk.io/cli/v<version>/snyk-linux.sha256
+  SNYK_CLI_VERSION: v1.1310.0
+  SNYK_CLI_SHA256: a7ce3733bf7f46264ba1981dc7985fb50d6cda5dfd37d35ed774f7924af4854d
+  PUBLISHED_IMAGE: ghcr.io/${{ github.repository }}:latest
+
 jobs:
   snyk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
       actions: read
-    runs-on: ubuntu-latest
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+      SNYK_API: https://api.eu.snyk.io
+      # Fork PRs get no secrets and a read-only token; Dependabot PRs get a
+      # read-only token and only Dependabot secrets.
+      IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      IS_DEPENDABOT: ${{ github.actor == 'dependabot[bot]' }}
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check Snyk token
+        id: token
+        run: |
+          if [ -n "$SNYK_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          elif [ "$IS_FORK_PR" = "true" ]; then
+            echo "::notice::Skipping Snyk scan: secrets are not available to pull requests from forks."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          elif [ "$IS_DEPENDABOT" = "true" ]; then
+            echo "::error::SNYK_TOKEN is not set as a Dependabot secret (Settings > Secrets and variables > Dependabot)."
+            exit 1
+          else
+            echo "::error::SNYK_TOKEN secret is not set."
+            exit 1
+          fi
 
-    - name: Build Docker image
-      run: docker build -t burnettdev/adsb2otel .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.available == 'true'
 
-    - name: Run Snyk to check Docker image for vulnerabilities
-      continue-on-error: true
-      uses: snyk/actions/docker@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
-      env:
-        SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        SNYK_API: https://api.eu.snyk.io
-      with:
-        image: burnettdev/adsb2otel
-        args: --file=Dockerfile --sarif-file-output=snyk.sarif --severity-threshold=medium
+      - name: Install Snyk CLI
+        if: steps.token.outputs.available == 'true'
+        uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+        with:
+          snyk-version: ${{ env.SNYK_CLI_VERSION }}
 
-    - name: Upload result to GitHub Code Scanning
-      # Skip when Snyk failed before writing a report (e.g. missing token on fork PRs)
-      if: ${{ always() && hashFiles('snyk.sarif') != '' }}
-      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-      with:
-        sarif_file: snyk.sarif
+      - name: Verify Snyk CLI checksum
+        if: steps.token.outputs.available == 'true'
+        run: echo "${SNYK_CLI_SHA256}  $(command -v snyk-linux)" | sha256sum --check --strict
+
+      - name: Select image
+        id: image
+        if: steps.token.outputs.available == 'true'
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            docker pull "$PUBLISHED_IMAGE"
+            echo "ref=$PUBLISHED_IMAGE" >> "$GITHUB_OUTPUT"
+          else
+            docker build -t adsb2otel:scan .
+            echo "ref=adsb2otel:scan" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Snyk container test
+        id: scan
+        if: steps.token.outputs.available == 'true'
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          set +e
+          snyk container test "$IMAGE" \
+            --file=Dockerfile \
+            --severity-threshold=medium \
+            --sarif-file-output=snyk.sarif
+          code=$?
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+
+          # 0 = no issues, 1 = issues found; anything else is a scan failure
+          # (bad token, network, unsupported image) and must not pass silently.
+          if [ "$code" -gt 1 ]; then
+            echo "::error::Snyk scan failed (exit code $code)."
+            exit "$code"
+          fi
+          if [ ! -s snyk.sarif ]; then
+            echo "::error::Snyk did not produce a SARIF report."
+            exit 1
+          fi
+          if [ "$code" -eq 1 ]; then
+            echo "::warning::Snyk found medium+ vulnerabilities in $IMAGE. See Code Scanning or the log above."
+          fi
+
+      - name: Upload result to GitHub Code Scanning
+        # Read-only tokens (fork and Dependabot PRs) cannot upload; the scan
+        # result is still visible in the log and as a warning annotation.
+        if: steps.scan.outcome == 'success' && env.IS_FORK_PR != 'true' && env.IS_DEPENDABOT != 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: snyk.sarif
+          category: snyk-container-${{ github.event_name == 'schedule' && 'published' || 'build' }}
